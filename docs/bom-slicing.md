@@ -36,7 +36,7 @@ The filters are in each task dataset, in `transformations.filter`. The build scr
 - If the gate fails, the old position stays. The gate writes `HELD` and the failing check to `BILLOFMATERIALS_LOG`.
 - The procedure `BILLOFMATERIALS_SNAPSHOT_MONDAY` copies the position into `BILLOFMATERIALS_SNAPSHOT` on a Monday. It runs only if the gate published that day. Otherwise it writes `SKIPPED` to the log.
 - The DDL is in `sql/dev/billofmaterials_position.sql`. The checks are in `sql/dev/billofmaterials_reconciliation.sql`.
-- The tasks `BILLOFMATERIALS_PUBLISH_TASK` (03:00 London time) and `BILLOFMATERIALS_SNAPSHOT_TASK` have run since 2026-12-01. The QTC slice tasks have no schedule yet. Set 02:00 in the Qlik Cloud UI. The API has no schedule command.
+- The tasks `BILLOFMATERIALS_PUBLISH_TASK` (03:00 London time) and `BILLOFMATERIALS_SNAPSHOT_TASK` have run since 2026-12-01. The owner says the QTC slice tasks run daily at 02:00. The API has no schedule command, so this is not checked here.
 - To release a held run, check the cause. Then run `CALL DEV_STAGING.SAP.BILLOFMATERIALS_PUBLISH(TRUE, 6, NULL)`.
 
 ### Columns
