@@ -1,0 +1,7 @@
+sourceConnection: '{{task.sap_bw_zpp_a01_03-z03x.sourceConnection}}'
+includePatterns: []
+excludePatterns: []
+explicitlySelected:
+  - name: system-local.bw.bw2hana/ZPP_A01
+    schema: '{{task.sap_bw_zpp_a01_03-z03x:null$_$_SYS_BIC.schema}}'
+    type: VIEW
