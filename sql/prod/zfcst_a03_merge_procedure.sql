@@ -1,26 +1,27 @@
--- Fixes #17 (part of #16): SP_MERGE_ZFCST_A03_SNAPSHOT re-syncs history from the
--- full current content of PROD_RAW.SAP.ZFCST_A03_SNAPSHOT for the changed
--- ZWNAPSHOT week(s), instead of inserting from the stream's row-level delta.
+-- The merge procedure for PROD_RAW.SAP.ZFCST_A03 history. See #16, #17.
+-- It re-syncs history from the full current content of ZFCST_A03_SNAPSHOT
+-- for the changed ZWNAPSHOT week(s), not from the stream's row delta.
 --
--- Why: ZFCST_A03_SNAPSHOT_STREAM only ever exposes the delta since the task's
--- last consumed offset. QTC's weekly full load lands in many separate commit
--- batches (65 for week 202648). The old procedure's DELETE+INSERT-from-stream
--- pattern assumed each stream read was the complete current state for that
--- week; when the hourly poll fired mid-load, it deleted the previous batch's
--- rows and replaced them with only the newest batch, permanently losing every
--- earlier batch. The stream is still used to detect WHICH week(s) changed
--- (and for the null-key diagnostic); the actual re-insert now always reads
--- the live base table, making every run idempotent regardless of how many
--- batches the load takes.
+-- Why: ZFCST_A03_SNAPSHOT_STREAM only shows the delta since the task's last
+-- read. On 2026-12-04, QTC's load for week 202648 landed in 65 commit
+-- batches. The old procedure trusted each stream read as the full state for
+-- that week. A poll mid-load deleted the prior batch's rows and kept only
+-- the newest batch, so every earlier batch was lost for good. The stream
+-- still flags WHICH week(s) changed and feeds the null-key check. The
+-- re-insert now always reads the live base table, so a run is correct no
+-- matter how many batches the load takes.
 --
 -- Run as ENGINEER_ROLE. Suspends/resumes TASK_MERGE_ZFCST_A03_SNAPSHOT around
--- the procedure replacement so no poll fires mid-change.
+-- the replace, so no poll runs mid-change. COPY GRANTS keeps existing grants.
+-- If CREATE fails, the task stays suspended: run ALTER TASK ... RESUME by
+-- hand after fixing the procedure.
 
 USE ROLE ENGINEER_ROLE;
 
 ALTER TASK PROD_RAW.SAP.TASK_MERGE_ZFCST_A03_SNAPSHOT SUSPEND;
 
 CREATE OR REPLACE PROCEDURE PROD_RAW.SAP."SP_MERGE_ZFCST_A03_SNAPSHOT"()
+COPY GRANTS
 RETURNS VARCHAR
 LANGUAGE SQL
 EXECUTE AS CALLER

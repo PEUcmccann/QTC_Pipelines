@@ -1,19 +1,18 @@
--- Fixes #18 (part of #16): one-off backfill of PROD_RAW.SAP.ZFCST_A03 history
--- for week 202648, affected by the bug fixed in #17 before the fix was deployed.
+-- One-off backfill of PROD_RAW.SAP.ZFCST_A03 history for week 202648. See #16, #18.
+-- On 2026-12-07 history held 3,946,230 rows for 202648 while the snapshot
+-- table held 7,416,752 - the gap left by the bug fixed in #17.
 --
--- The fixed SP_MERGE_ZFCST_A03_SNAPSHOT() relies on ZFCST_A03_SNAPSHOT_STREAM
--- to detect which week(s) changed. The stream was already fully consumed for
--- 202648 (SYSTEM$STREAM_HAS_DATA returns FALSE) before the fix was deployed,
--- so calling the procedure now would just SKIP - there is nothing left in the
--- stream to tell it 202648 needs resyncing. This runs the same delete+insert
--- pattern directly for 202648 and logs it to ZFCST_A03_MERGE_LOG the same way,
--- so the incident is visible in the same place as every other merge.
+-- The fixed SP_MERGE_ZFCST_A03_SNAPSHOT() finds which week(s) to resync from
+-- ZFCST_A03_SNAPSHOT_STREAM. On 2026-12-07 the stream was already empty for
+-- 202648 (SYSTEM$STREAM_HAS_DATA returned FALSE), so a CALL would just SKIP.
+-- This runs the same delete+insert pattern directly for 202648 and logs it
+-- to ZFCST_A03_MERGE_LOG the same way, so the record sits with every other
+-- merge. Recorded on #18: this departs from "trigger one run of the fixed
+-- procedure" because the stream had nothing left to trigger on.
 --
 -- Run as ENGINEER_ROLE.
 
 USE ROLE ENGINEER_ROLE;
-
-SET backfill_exec_id = UUID_STRING();
 
 BEGIN TRANSACTION;
 
@@ -48,11 +47,14 @@ BEGIN TRANSACTION;
 
 COMMIT;
 
+-- 3946230 is the row count the 2026-12-07 pre-backfill check found stuck in
+-- history for 202648 (see #18). DUPLICATES_FOUND and NULL_KEYS_FOUND are 0
+-- because this is a hand-written log row, not measured by the procedure.
 INSERT INTO PROD_RAW.SAP.ZFCST_A03_MERGE_LOG
     (EXECUTION_ID, SNAPSHOTS_AFFECTED, SOURCE_ROW_COUNT,
      ROWS_DELETED, ROWS_INSERTED, DUPLICATES_FOUND, NULL_KEYS_FOUND, STATUS, ERROR_MESSAGE)
 SELECT
-    $backfill_exec_id,
+    UUID_STRING(),
     '202648',
     (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03_SNAPSHOT WHERE ZWNAPSHOT = '202648'),
     3946230,
@@ -60,15 +62,24 @@ SELECT
     0,
     0,
     'SUCCESS',
-    'Manual backfill for #18: history was stuck at 3,946,230 rows from the stream-delta bug fixed in #17.';
+    'Manual backfill for #18. Pre-backfill count on 2026-12-07 was 3,946,230, from the stream-delta bug fixed in #17.';
 
--- Reconciliation: history must equal the snapshot table for 202648, and no
--- other week's row count may have moved as a side effect of this run.
+-- Reconciliation. History must equal the snapshot table for 202648. The four
+-- weeks loaded just before it (expected values from the 2026-12-07 pre-backfill
+-- check) must be unchanged, so the backfill touched only 202648.
 WITH counts AS (
     SELECT
         (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03 WHERE ZWNAPSHOT = '202648') AS actual,
         (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03_SNAPSHOT WHERE ZWNAPSHOT = '202648') AS expected
+),
+checks AS (
+    SELECT 1 AS ord, 'ZFCST_A03 (history) 202648 equals the snapshot table' AS check_name,
+           (SELECT actual FROM counts) AS actual, (SELECT expected FROM counts) AS expected
+    UNION ALL SELECT 2, '202643 unchanged by this backfill', (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03 WHERE ZWNAPSHOT = '202643'), 6681607
+    UNION ALL SELECT 3, '202644 unchanged by this backfill', (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03 WHERE ZWNAPSHOT = '202644'), 6681707
+    UNION ALL SELECT 4, '202646 unchanged by this backfill', (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03 WHERE ZWNAPSHOT = '202646'), 7242781
+    UNION ALL SELECT 5, '202647 unchanged by this backfill', (SELECT COUNT(*) FROM PROD_RAW.SAP.ZFCST_A03 WHERE ZWNAPSHOT = '202647'), 7336595
 )
-SELECT 'ZFCST_A03 (history) 202648' AS check_name, actual, expected,
-       IFF(actual = expected, 'PASS', 'FAIL') AS result
-FROM counts;
+SELECT check_name, actual, expected, IFF(actual = expected, 'PASS', 'FAIL') AS result
+FROM checks
+ORDER BY ord;
